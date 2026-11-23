@@ -22,17 +22,21 @@ h1{font-size:21px;margin:6px 0 14px}
 .row{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:8px;color:var(--ink);font:inherit}
 .row b{font:italic 600 18px Georgia,serif;display:block;margin-bottom:2px}
 .row span{color:var(--mute);font-size:14px}
-.btns{display:flex;gap:8px;margin:14px 0}
-.btn{flex:1;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:13px 10px;font:inherit;font-size:15px;font-weight:600}
+.btns{display:flex;gap:8px;margin:10px 0}
+.btn{flex:1;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:12px 8px;font:inherit;font-size:14px;font-weight:600}
 .btn:active{opacity:.7}
 .btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.wd{margin:14px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 12px}
+.btn.stop{background:var(--red);color:var(--onred);border-color:var(--red)}
+.btn.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.pos{color:var(--mute);font-size:13px;font-weight:600}
+.wd{margin:12px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 12px}
 .wd div{display:flex;gap:8px;align-items:baseline;border-bottom:1px solid var(--line);padding:8px 0;font-size:15px}
 .wd div:last-child{border-bottom:0}
 .wd b{min-width:90px}.wd i{color:var(--blue);font-style:normal;font-size:14px}.wd span{color:var(--mute);margin-left:auto;text-align:right}
 .ctl{width:100%;padding:12px;margin:0 0 8px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
-.back{border:0;background:none;color:var(--blue);font:inherit;font-size:16px;padding:4px 0 12px;font-weight:600}
-.mic{display:block;margin:18px auto 8px;width:82px;height:82px;border-radius:50%;border:0;background:var(--red);color:var(--onred);font-size:30px}
+.back{border:0;background:none;color:var(--blue);font:inherit;font-size:16px;padding:4px 0;font-weight:600}
+.mic{display:block;margin:16px auto 8px;width:80px;height:80px;border-radius:50%;border:0;background:var(--red);color:var(--onred);font-size:30px}
 .mic.on{box-shadow:0 0 0 12px color-mix(in srgb,var(--red) 30%,transparent)}
 .miclabel{text-align:center;color:var(--mute);font-size:14px;margin:0 0 10px}
 .altbox{display:flex;gap:6px;margin:0 0 14px}
@@ -81,12 +85,25 @@ const G=[["Deforestation poses a serious risk to coral reefs.","삼림 벌채는
 G.forEach(g=>P.push({en:g[0],ko:g[1],ipa:'',note:'',c:g[2]}));
 P.forEach((p,i)=>p.id=i);
 
-let cat=0,q='',lim=50,tab='study',sel=null,T=null,rec=null,listening=false,speakTimer=null;
+let cat=0,q='',lim=50,tab='study',sel=null,T=null,rec=null,listening=false;
+let speakTimer=null,autoTimer=null,autoMode=null,isSpeaking=false;
 const $=s=>document.querySelector(s);
 
-function speak(text, slow=false){
+function stopAll(){
+  autoMode=null;
+  isSpeaking=false;
+  if(speakTimer){clearTimeout(speakTimer);speakTimer=null;}
+  if(autoTimer){clearTimeout(autoTimer);autoTimer=null;}
+  if(window.speechSynthesis)window.speechSynthesis.cancel();
+  render();
+}
+
+function speak(text, slow=false, onDone=null){
   if(speakTimer)clearTimeout(speakTimer);
+  if(autoTimer)clearTimeout(autoTimer);
   window.speechSynthesis.cancel();
+  isSpeaking=true;
+  render();
   speakTimer=setTimeout(()=>{
     const u=new SpeechSynthesisUtterance(text);
     u.lang='en-GB';
@@ -95,10 +112,69 @@ function speak(text, slow=false){
     if(gb)u.voice=gb;
     u.rate=slow?0.75:0.98;
     u.pitch=1.0;
+    u.onend=()=>{
+      isSpeaking=false;
+      render();
+      if(onDone)onDone();
+    };
+    u.onerror=()=>{
+      isSpeaking=false;
+      autoMode=null;
+      render();
+    };
     window.speechSynthesis.speak(u);
   }, 80);
 }
 if(window.speechSynthesis)window.speechSynthesis.onvoiceschanged=()=>window.speechSynthesis.getVoices();
+
+const pool=()=>P.filter(p=>(cat<0||p.c===cat)&&(!q||(p.en+' '+p.ko).toLowerCase().includes(q)));
+
+function movePhrase(dir){
+  const L=pool();
+  if(!L.length)return;
+  const curIdx=L.findIndex(p=>p.id===sel);
+  let nextIdx=0;
+  if(dir==='rand'){
+    nextIdx=L.length>1?Math.floor(Math.random()*L.length):0;
+    if(L.length>1 && nextIdx===curIdx)nextIdx=(curIdx+1)%L.length;
+  }else if(dir==='prev'){
+    nextIdx=curIdx>0?curIdx-1:L.length-1;
+  }else{
+    nextIdx=(curIdx+1)%L.length;
+  }
+  sel=L[nextIdx].id;
+  lastRes='';
+  render();
+  if(autoMode){
+    speak(P[sel].en, false, ()=>{
+      if(autoMode){
+        autoTimer=setTimeout(()=>{
+          if(autoMode)movePhrase(autoMode==='rand'?'rand':'next');
+        }, 1800);
+      }
+    });
+  }else{
+    speak(P[sel].en, false);
+  }
+}
+
+function startAutoPlay(mode){
+  autoMode=mode;
+  if(sel===null){
+    const L=pool();
+    if(!L.length)return;
+    sel=mode==='rand'?L[Math.floor(Math.random()*L.length)].id:L[0].id;
+  }
+  lastRes='';
+  render();
+  speak(P[sel].en, false, ()=>{
+    if(autoMode){
+      autoTimer=setTimeout(()=>{
+        if(autoMode)movePhrase(autoMode==='rand'?'rand':'next');
+      }, 1800);
+    }
+  });
+}
 
 const norm=s=>s.toLowerCase().replace(/[’']/g,"'").replace(/[^a-z0-9'\s]/g,'').trim().split(/\s+/).filter(Boolean);
 
@@ -111,6 +187,7 @@ function grade(target, heard){
 }
 
 function startMic(targetEn, onResult, onErr){
+  stopAll();
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){
     onErr('이 뷰어에서는 직접 마이크 API가 지원되지 않습니다. 아래 입력창을 누르고 아이폰 키보드 우측 하단 🎤(받아쓰기) 버튼으로 말씀해 주세요!');
@@ -127,7 +204,7 @@ function startMic(targetEn, onResult, onErr){
     rec.onerror=ev=>{
       listening=false;
       let msg='음성 인식 오류 ('+ev.error+'). ';
-      if(location.protocol==='file:')msg+='아이폰 파일 앱(로컬 파일)에서는 보안 정책상 빨간 마이크 버튼이 차단됩니다. 대신 아래 입력창을 탭한 뒤 키보드 우측 하단 🎤(받아쓰기) 버튼으로 말해보세요!';
+      if(location.protocol==='file:')msg+='로컬 파일에서는 보안상 빨간 마이크가 차단됩니다. GitHub 웹 주소로 열거나 아래 입력창 + 키보드 🎤를 사용해 주세요.';
       else msg+='아이폰 [설정 → 일반 → 키보드 → 받아쓰기 활성화]가 켜져 있는지 확인해 주세요.';
       onErr(msg);
       render();
@@ -144,7 +221,6 @@ function startMic(targetEn, onResult, onErr){
   }
 }
 
-const pool=()=>P.filter(p=>(cat<0||p.c===cat)&&(!q||(p.en+' '+p.ko).toLowerCase().includes(q)));
 const catSel=()=>`<select class="ctl" id="cat"><option value="-1"${cat<0?' selected':''}>전체 표현 (${P.length.toLocaleString()}개)</option>`+CATS.map((n,i)=>`<option value="${i}"${cat===i?' selected':''}>${n}</option>`).join('')+'</select>';
 
 function listHTML(){
@@ -162,20 +238,50 @@ function wordBreakdown(en){
 
 let lastRes='';
 function studyView(){
-  if(sel===null)return '<h1>영국식 영어 학습</h1>'+catSel()+'<input class="ctl" id="q" placeholder="영어 또는 한글 검색" value="'+q.replace(/"/g,'')+'"><div id="list">'+listHTML()+'</div>';
+  if(sel===null){
+    return '<h1>영국식 영어 학습</h1>'+catSel()+
+      `<div class="btns">
+        <button class="btn" data-act="autoSeq">🔁 순차 연속 듣기</button>
+        <button class="btn" data-act="autoRand">🔀 랜덤 연속 듣기</button>
+      </div>`+
+      '<input class="ctl" id="q" placeholder="영어 또는 한글 검색" value="'+q.replace(/"/g,'')+'"><div id="list">'+listHTML()+'</div>';
+  }
   const p=P[sel];
-  return `<button class="back" data-act="list">← 목록으로</button>
+  const L=pool();
+  const curIdx=L.findIndex(x=>x.id===sel);
+  const posText=curIdx>=0?`${curIdx+1} / ${L.length.toLocaleString()}`:'';
+  const activePlay=isSpeaking||autoMode;
+
+  return `<div class="topbar">
+      <button class="back" data-act="list">← 목록으로</button>
+      <span class="pos">${CATS[p.c]} (${posText})</span>
+    </div>
     <p class="en">${p.en}</p>
     ${p.ipa?`<p class="ipa">${p.ipa}</p>`:''}
     <p class="ko">${p.ko}</p>
     ${p.note?`<p class="note">${p.note}</p>`:''}
+
     <div class="btns">
-      <button class="btn pri" data-act="say">🔊 영국식 발음</button>
+      <button class="btn pri" data-act="say">🔊 듣기</button>
       <button class="btn" data-act="slow">🐢 천천히</button>
+      <button class="btn ${activePlay?'stop':''}" data-act="stop">⏹ 정지</button>
     </div>
+
+    <div class="btns">
+      <button class="btn" data-act="prev">◀ 이전</button>
+      <button class="btn" data-act="rand">🎲 랜덤 1개</button>
+      <button class="btn" data-act="next">다음 ▶</button>
+    </div>
+
+    <div class="btns">
+      <button class="btn ${autoMode==='seq'?'active':''}" data-act="autoSeq">${autoMode==='seq'?'🔁 순차 재생 중...':'🔁 순차 연속 듣기'}</button>
+      <button class="btn ${autoMode==='rand'?'active':''}" data-act="autoRand">${autoMode==='rand'?'🔀 랜덤 재생 중...':'🔀 랜덤 연속 듣기'}</button>
+    </div>
+
     ${wordBreakdown(p.en)}
+
     <button class="mic ${listening?'on':''}" data-act="mic">🎤</button>
-    <p class="miclabel">${listening?'듣고 있어요... 말씀하세요':'마이크 누르기 (안 될 경우 아래 칸 + 키보드 🎤 사용)'}</p>
+    <p class="miclabel">${listening?'듣고 있어요... 말씀하세요':'마이크 누르기 (또는 아래 칸 + 키보드 🎤)'}</p>
     <div class="altbox">
       <input id="manualIn" lang="en" placeholder="영어로 말하거나 입력 후 채점">
       <button data-act="gradeManual">채점</button>
@@ -201,6 +307,7 @@ function testView(){
     <div class="res">${T.res||''}</div>
     <div class="btns">
       <button class="btn" data-act="hint">정답 보기</button>
+      <button class="btn" data-act="stop">⏹ 정지</button>
       <button class="btn pri" data-act="next">다음 문제 →</button>
     </div>`;
 }
@@ -224,13 +331,22 @@ function showTestScore(p, h, g){
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab],[data-act]');
   if(!t)return;
-  if(t.dataset.tab){tab=t.dataset.tab;lastRes='';render();return;}
+  if(t.dataset.tab){stopAll();tab=t.dataset.tab;lastRes='';render();return;}
   const a=t.dataset.act;
-  if(a==='pick'){sel=+t.dataset.i;lastRes='';render();speak(P[sel].en,false);}
-  else if(a==='list'){sel=null;render();}
+  if(a==='pick'){stopAll();sel=+t.dataset.i;lastRes='';render();speak(P[sel].en,false);}
+  else if(a==='list'){stopAll();sel=null;render();}
   else if(a==='more'){lim+=50;$('#list').innerHTML=listHTML();}
-  else if(a==='say')speak(P[sel].en,false);
-  else if(a==='slow')speak(P[sel].en,true);
+  else if(a==='say'){autoMode=null;speak(P[sel].en,false);}
+  else if(a==='slow'){autoMode=null;speak(P[sel].en,true);}
+  else if(a==='stop')stopAll();
+  else if(a==='prev'){autoMode=null;movePhrase('prev');}
+  else if(a==='next'){
+    if(tab==='study'){autoMode=null;movePhrase('next');}
+    else{stopAll();T.idx++;T.res='';T.counted=false;render();}
+  }
+  else if(a==='rand'){autoMode=null;movePhrase('rand');}
+  else if(a==='autoSeq')startAutoPlay('seq');
+  else if(a==='autoRand')startAutoPlay('rand');
   else if(a==='mic')startMic(P[sel].en,
     (h,g)=>showStudyScore(h,g),
     err=>{lastRes=`<p class="note" style="color:var(--red)">${err}</p>`;render();}
@@ -256,12 +372,11 @@ document.addEventListener('click',e=>{
     if(val)showTestScore(p, val, grade(p.en, val));
   }
   else if(a==='hint'){const p=T.items[T.idx];T.res=`<p class="en" style="font-size:20px">${p.en}</p>`;speak(p.en,false);render();}
-  else if(a==='next'){T.idx++;T.res='';T.counted=false;render();}
-  else if(a==='reset'){T=null;render();}
+  else if(a==='reset'){stopAll();T=null;render();}
 });
 
 document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value.trim().toLowerCase();lim=50;$('#list').innerHTML=listHTML();}});
-document.addEventListener('change',e=>{if(e.target.id==='cat'){cat=+e.target.value;lim=50;render();}});
+document.addEventListener('change',e=>{if(e.target.id==='cat'){stopAll();cat=+e.target.value;lim=50;render();}});
 render();
 </script>
 </body>
